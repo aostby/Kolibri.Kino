@@ -28,6 +28,8 @@ public sealed class KinoOptions
 
     public CleanupOptions Cleanup { get; set; } = new();
 
+    public KodiOptions Kodi { get; set; } = new();
+
     /// <summary>
     /// Where the library's file paths are on this machine. The database stores Windows paths
     /// (\\GREENLANTERN\Movies\…); in the container the same share is mounted elsewhere (/media/Movies).
@@ -237,4 +239,14 @@ public sealed class CleanupOptions
     public List<string>? FilePatterns { get; set; }
 
     public IReadOnlyList<string> EffectivePatterns => FilePatterns is { Count: > 0 } ? FilePatterns : CleanupRules.DefaultPatterns;
+}
+
+/// <summary>Kodi .nfo files next to the movie files, so Kodi can build its library from Kino's details.</summary>
+public sealed class KodiOptions
+{
+    /// <summary>
+    /// Write a .nfo for each linked movie after Scan new files (missing ones only) and Scan all + refresh details
+    /// (all of them), after the leftover-file cleanup.
+    /// </summary>
+    public bool WriteNfoAfterScan { get; set; } = true;
 }
