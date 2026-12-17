@@ -81,21 +81,39 @@ public partial class LocalSeriesForm : AsyncForm
         btnWriteNfo.Click += btnWriteNfo_Click;
         toolbar.Controls.Add(btnWriteNfo);
         _toolTip.SetToolTip(btnWriteNfo, "Writes Kodi .nfo files: tvshow.nfo in the series folder and one .nfo next to each episode file, " +
-            "so Kodi can build its library from these details. For every series with a folder; only new or changed files are written.");
+            "so Kodi can build its library from these details. For the series in the list (the filter decides); asks whether to write all again or only the missing ones.");
     }
 
     /// <summary>
-    /// Kodi .nfo for every series with a folder, without asking: new files are written, and Kino's own files only
-    /// when their details changed (so a second run is quick).
+    /// Kodi .nfo for the series the list shows (all of them without a filter, only "Tulsa King" with that filter).
+    /// Asks once: Yes writes all their files again, No only the missing ones, Cancel nothing.
     /// </summary>
     private async void btnWriteNfo_Click(object? sender, EventArgs e)
     {
+        var shown = dgvSeries.Rows.Cast<DataGridViewRow>()
+            .Select(r => dgvSeries.ItemAt(r.Index)).OfType<SeriesRow>().Select(r => r.Series)
+            .Where(s => s.FolderExists && !s.FolderTooBroad).ToList();
+        if (shown.Count == 0)
+        {
+            ShowStatus("No series with a folder of its own in the list; nothing to write.");
+            return;
+        }
+
+        var which = shown.Count == 1 ? shown[0].Item.Title : $"the {shown.Count} series in the list";
+        var answer = MessageBox.Show(this,
+            $"Write Kodi .nfo files (tvshow.nfo and one per episode file) for {which}?{Environment.NewLine}{Environment.NewLine}" +
+            $"Yes: write all of them again.{Environment.NewLine}No: write only the missing ones.{Environment.NewLine}{Environment.NewLine}" +
+            ".nfo files Kino didn't write (from uploaders) are replaced either way.",
+            "Write Kodi .nfo", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        if (answer == DialogResult.Cancel) return;
+        var mode = answer == DialogResult.Yes ? NfoWriteMode.OverwriteAll : NfoWriteMode.MissingOnly;
+
         NfoReport? report = null;
         var progress = new Progress<(int Done, int Total, string Title)>(p =>
         {
             if (p.Title.Length > 0) ShowStatus($"Kodi .nfo {p.Done + 1} of {p.Total}: {p.Title}");
         });
-        await RunAsync("Writing Kodi .nfo files…", async ct => report = await _controller.WriteKodiNfoForAllAsync(NfoWriteMode.OverwriteAll, progress, ct));
+        await RunAsync("Writing Kodi .nfo files…", async ct => report = await _controller.WriteKodiNfoAsync(shown, mode, progress, ct));
         ShowNfoReport(report);
     }
 

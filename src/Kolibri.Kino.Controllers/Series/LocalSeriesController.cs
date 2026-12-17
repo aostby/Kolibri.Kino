@@ -564,9 +564,17 @@ public sealed class LocalSeriesController(
 
     /// <summary><see cref="WriteKodiNfoAsync(LocalSeries, NfoWriteMode, CancellationToken)"/> for every series with a folder of its own.</summary>
     public async Task<NfoReport> WriteKodiNfoForAllAsync(
-        NfoWriteMode mode, IProgress<(int Done, int Total, string Title)>? progress = null, CancellationToken ct = default)
+        NfoWriteMode mode, IProgress<(int Done, int Total, string Title)>? progress = null, CancellationToken ct = default) =>
+        await WriteKodiNfoAsync(await GetSeriesAsync(ct).ConfigureAwait(false), mode, progress, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// <see cref="WriteKodiNfoAsync(LocalSeries, NfoWriteMode, CancellationToken)"/> for <paramref name="series"/> (e.g. the
+    /// ones the window's filter shows); those without a folder of their own are skipped.
+    /// </summary>
+    public async Task<NfoReport> WriteKodiNfoAsync(IEnumerable<LocalSeries> series, NfoWriteMode mode,
+        IProgress<(int Done, int Total, string Title)>? progress = null, CancellationToken ct = default)
     {
-        var all = (await GetSeriesAsync(ct).ConfigureAwait(false)).Where(s => s.FolderExists && !s.FolderTooBroad).ToList();
+        var all = series.Where(s => s.FolderExists && !s.FolderTooBroad).ToList();
         var tally = new NfoTally();
         for (var i = 0; i < all.Count; i++)
         {
