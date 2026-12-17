@@ -81,39 +81,21 @@ public partial class LocalSeriesForm : AsyncForm
         btnWriteNfo.Click += btnWriteNfo_Click;
         toolbar.Controls.Add(btnWriteNfo);
         _toolTip.SetToolTip(btnWriteNfo, "Writes Kodi .nfo files: tvshow.nfo in the series folder and one .nfo next to each episode file, " +
-            "so Kodi can build its library from these details. For the selected series or for all of them; asks first.");
+            "so Kodi can build its library from these details. For every series with a folder; only new or changed files are written.");
     }
 
+    /// <summary>
+    /// Kodi .nfo for every series with a folder, without asking: new files are written, and Kino's own files only
+    /// when their details changed (so a second run is quick).
+    /// </summary>
     private async void btnWriteNfo_Click(object? sender, EventArgs e)
     {
-        var scope = MessageBox.Show(this,
-            "Write Kodi .nfo files (tvshow.nfo in the series folder, one .nfo next to each episode file)" +
-            $"{Environment.NewLine}{Environment.NewLine}" +
-            (_current is { } selected ? $"Yes: for {selected.Item.Title} only (all its files written again).{Environment.NewLine}" : "") +
-            $"No: for every series with a folder.{Environment.NewLine}{Environment.NewLine}" +
-            ".nfo files Kino didn't write (from uploaders) are replaced.",
-            "Write Kodi .nfo", _current is null ? MessageBoxButtons.OKCancel : MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question,
-            MessageBoxDefaultButton.Button1);
-        if (scope == DialogResult.Cancel) return;
-
         NfoReport? report = null;
-        if (scope == DialogResult.Yes && _current is { } series)
+        var progress = new Progress<(int Done, int Total, string Title)>(p =>
         {
-            await RunAsync($"Writing Kodi .nfo for {series.Item.Title}…", async ct => report = await _controller.WriteKodiNfoAsync(series, NfoWriteMode.OverwriteAll, ct));
-        }
-        else
-        {
-            var mode = MessageBox.Show(this,
-                $"Yes: write all of them again.{Environment.NewLine}No: write only the missing ones.",
-                "Write Kodi .nfo for every series", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-            if (mode == DialogResult.Cancel) return;
-            var progress = new Progress<(int Done, int Total, string Title)>(p =>
-            {
-                if (p.Title.Length > 0) ShowStatus($"Kodi .nfo {p.Done + 1} of {p.Total}: {p.Title}");
-            });
-            await RunAsync("Writing Kodi .nfo files…", async ct => report = await _controller.WriteKodiNfoForAllAsync(
-                mode == DialogResult.Yes ? NfoWriteMode.OverwriteAll : NfoWriteMode.MissingOnly, progress, ct));
-        }
+            if (p.Title.Length > 0) ShowStatus($"Kodi .nfo {p.Done + 1} of {p.Total}: {p.Title}");
+        });
+        await RunAsync("Writing Kodi .nfo files…", async ct => report = await _controller.WriteKodiNfoForAllAsync(NfoWriteMode.OverwriteAll, progress, ct));
         ShowNfoReport(report);
     }
 
