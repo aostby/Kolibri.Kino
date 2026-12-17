@@ -1,4 +1,3 @@
-using System.Text;
 using Kolibri.Kino.Controllers.Scanning;
 using Kolibri.Kino.Core;
 using Kolibri.Kino.Core.Abstractions;
@@ -52,8 +51,6 @@ public sealed class KodiNfoController(
     IOptions<KinoOptions> options,
     ILogger<KodiNfoController> logger)
 {
-    private static readonly Encoding Utf8 = new UTF8Encoding(false);
-
     /// <summary>Kino:Kodi:WriteNfoAfterScan in appsettings.json.</summary>
     public bool WriteAfterScan => options.Value.Kodi.WriteNfoAfterScan;
 
@@ -69,7 +66,7 @@ public sealed class KodiNfoController(
 
         var report = await Task.Run(() =>
         {
-            var tally = new Tally();
+            var tally = new NfoTally();
             for (var i = 0; i < onDisk.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -97,53 +94,20 @@ public sealed class KodiNfoController(
         if (link is null) return NfoReport.Empty;
 
         var items = await movies.GetByImdbIdsAsync([link.ImdbId], ct).ConfigureAwait(false);
-        var tally = new Tally();
+        var tally = new NfoTally();
         await Task.Run(() => Write(link.FullName, items.GetValueOrDefault(link.ImdbId), NfoWriteMode.OverwriteAll, tally), ct).ConfigureAwait(false);
         var report = tally.ToReport();
         logger.LogInformation("Kodi .nfo for {File}: {Summary}", videoPath, report.Summary);
         return report;
     }
 
-    private static void Write(string videoPath, Item? item, NfoWriteMode mode, Tally tally)
+    private static void Write(string videoPath, Item? item, NfoWriteMode mode, NfoTally tally)
     {
         if (item is null)
         {
             tally.NoDetails++;
             return;
         }
-
-        var nfo = KodiNfo.PathFor(videoPath);
-        try
-        {
-            var text = KodiNfo.ForMovie(item);
-            var replacing = false;
-            if (File.Exists(nfo))
-            {
-                var current = File.ReadAllText(nfo);
-                if (KodiNfo.IsKinoText(current) && (mode == NfoWriteMode.MissingOnly || current == text))
-                {
-                    tally.Unchanged++;
-                    return;
-                }
-                replacing = !KodiNfo.IsKinoText(current);
-                File.SetAttributes(nfo, FileAttributes.Normal);
-            }
-
-            File.WriteAllText(nfo, text, Utf8);
-            tally.Written++;
-            if (replacing) tally.ReplacedOther++;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            tally.Failed.Add($"{nfo}: {ex.Message}");
-        }
-    }
-
-    private sealed class Tally
-    {
-        public int Written, Unchanged, ReplacedOther, NoDetails;
-        public List<string> Failed { get; } = [];
-
-        public NfoReport ToReport() => new(Written, Unchanged, ReplacedOther, NoDetails, Failed);
+        NfoWriter.Write(KodiNfo.PathFor(videoPath), KodiNfo.ForMovie(item), mode, tally);
     }
 }

@@ -107,6 +107,27 @@ public sealed class LocalSeriesControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Kodi_nfo_for_the_show_and_each_known_episode_file()
+    {
+        Touch("Season 1", "Buffy.S01E01.mkv");
+        Touch("Season 1", "Buffy.S01E02E03.mkv"); // two episodes in one file
+        Touch("Season 1", "Buffy.S01E09.mkv");    // not in the list: left to Kodi
+        File.WriteAllText(Path.Combine(_folder, "Season 1", "Buffy.S01E01.nfo"), "RELEASE INFO");
+        _online.Seasons = [Season(1, 3, "TMDb")];
+
+        var first = await _controller.WriteKodiNfoAsync(Local(), Kolibri.Kino.Controllers.Kodi.NfoWriteMode.MissingOnly);
+        var again = await _controller.WriteKodiNfoAsync(Local(), Kolibri.Kino.Controllers.Kodi.NfoWriteMode.MissingOnly);
+
+        Assert.Equal((3, 1, 0), (first.Written, first.ReplacedOther, first.Failed.Count));
+        Assert.Equal((0, 3), (again.Written, again.Unchanged));
+        Assert.Contains("<tvshow>", File.ReadAllText(Path.Combine(_folder, "tvshow.nfo")));
+        Assert.Contains("<title>Episode 1</title>", File.ReadAllText(Path.Combine(_folder, "Season 1", "Buffy.S01E01.nfo")));
+        var both = File.ReadAllText(Path.Combine(_folder, "Season 1", "Buffy.S01E02E03.nfo"));
+        Assert.Equal(2, both.Split("<episodedetails>").Length - 1);
+        Assert.False(File.Exists(Path.Combine(_folder, "Season 1", "Buffy.S01E09.nfo")));
+    }
+
+    [Fact]
     public async Task Wishlist_episodes_with_a_file_in_the_series_folder_are_on_disk()
     {
         await _movies.UpsertAsync(Series(SeriesId, "Buffy", "8.3"));

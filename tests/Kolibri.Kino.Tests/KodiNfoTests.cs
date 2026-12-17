@@ -96,6 +96,44 @@ public sealed class KodiNfoTests : IDisposable
         Assert.Equal(["Jonathan Nolan", "Christopher Nolan"], movie.Elements("credits").Select(e => e.Value));
     }
 
+    [Fact]
+    public void Tvshow_nfo_has_the_series_and_its_status()
+    {
+        var series = new Item { ImdbId = "tt0903747", Title = "Breaking Bad", Year = "2008–2013", Genre = "Crime, Drama", ImdbRating = "9.5",
+            Plot = "A teacher turns to crime.", Actors = "Bryan Cranston, Aaron Paul", Poster = "https://example.test/bb.jpg" };
+
+        var show = XDocument.Parse(KodiNfo.ForTvShow(series)).Root!;
+
+        Assert.Equal("tvshow", show.Name.LocalName);
+        Assert.Equal(("Breaking Bad", "2008", "Ended"), ((string?)show.Element("title"), (string?)show.Element("year"), (string?)show.Element("status")));
+        Assert.Equal("tt0903747", (string?)show.Element("uniqueid"));
+        Assert.Equal(["Crime", "Drama"], show.Elements("genre").Select(e => e.Value));
+        Assert.Equal("Continuing", (string?)XDocument.Parse(KodiNfo.ForTvShow(new Item { Title = "X", Year = "2018–" })).Root!.Element("status"));
+    }
+
+    [Fact]
+    public void Episode_nfo_holds_one_episodedetails_per_episode_in_the_file()
+    {
+        var series = new Item { Title = "Buffy" };
+        var text = KodiNfo.ForEpisodes(series,
+        [
+            new SeriesEpisode(1, 1, "Welcome to the Hellmouth", new DateTime(1997, 3, 10), "Pilot.", 7.6, 44, "https://example.test/s.jpg", "tt0452716"),
+            new SeriesEpisode(1, 2, "The Harvest", null, null, null, null, null, null),
+        ]);
+
+        Assert.True(KodiNfo.IsKinoText(text));
+        Assert.Equal(1, text.Split("<?xml").Length - 1);
+        var episodes = XDocument.Parse($"<all>{text[(text.IndexOf("?>", StringComparison.Ordinal) + 2)..]}</all>").Root!.Elements("episodedetails").ToList();
+        Assert.Equal(2, episodes.Count);
+        var first = episodes[0];
+        Assert.Equal(("Welcome to the Hellmouth", "Buffy", "1", "1", "1997-03-10", "44", "7.6", "tt0452716"),
+            ((string?)first.Element("title"), (string?)first.Element("showtitle"), (string?)first.Element("season"), (string?)first.Element("episode"),
+             (string?)first.Element("aired"), (string?)first.Element("runtime"), (string?)first.Element("ratings")?.Element("rating")?.Element("value"),
+             (string?)first.Element("uniqueid")));
+        Assert.Equal(("The Harvest", "2"), ((string?)episodes[1].Element("title"), (string?)episodes[1].Element("episode")));
+        Assert.Null(episodes[1].Element("aired"));
+    }
+
     [Theory]
     [InlineData(@"M:\Inception (2010)\Inception.2010.1080p.mkv", @"M:\Inception (2010)\Inception.2010.1080p.nfo")]
     [InlineData("/media/Movies/Up/Up.avi", "/media/Movies/Up/Up.nfo")]

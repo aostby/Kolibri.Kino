@@ -246,7 +246,8 @@ public sealed class KodiOptions
 {
     /// <summary>
     /// Write a .nfo for each linked movie after Scan new files (missing ones only) and Scan all + refresh details
-    /// (all of them), after the leftover-file cleanup.
+    /// (all of them), after the leftover-file cleanup; and for a movie linked with Find movie, and series linked with
+    /// Find new series.
     /// </summary>
     public bool WriteNfoAfterScan { get; set; } = true;
 }

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using Kolibri.Kino.Controllers.Kodi;
 using Kolibri.Kino.Controllers.Series;
 using Kolibri.Kino.Controllers.Subtitles;
 using Kolibri.Kino.Controllers.Wishlist;
@@ -25,6 +26,9 @@ public partial class LocalSeriesForm : AsyncForm
     private readonly RecentSeriesController _recent;
     private readonly WishlistController _wishlist;
     private readonly SubtitleController _subtitles;
+    private readonly KodiNfoController _nfo;
+    /// <summary>Kodi .nfo files (tvshow.nfo and one per episode) for the selected series or all of them.</summary>
+    private readonly Button btnWriteNfo = new() { AutoSize = true, Text = "Write Kodi .nfo…", Margin = new Padding(3, 6, 3, 3), UseVisualStyleBackColor = true };
     /// <summary>The episode pane's Subtitles button, next to Open folder and Play (as in a movie's details window).</summary>
     private readonly Button btnSubtitles = new() { AutoSize = true, Text = "Subtitles", Enabled = false, UseVisualStyleBackColor = true };
     /// <summary>Subtitles for every episode on disk in the selected season tab.</summary>
@@ -43,9 +47,10 @@ public partial class LocalSeriesForm : AsyncForm
     private CancellationTokenSource? _stillCts;
 
     public LocalSeriesForm(LocalSeriesController controller, NewSeriesController newSeries, RecentSeriesController recent,
-        WishlistController wishlist, SubtitleController subtitles, IServiceProvider services)
+        WishlistController wishlist, SubtitleController subtitles, KodiNfoController nfo, IServiceProvider services)
     {
         _controller = controller;
+        _nfo = nfo;
         _subtitles = subtitles;
         _newSeries = newSeries;
         _recent = recent;
@@ -73,6 +78,52 @@ public partial class LocalSeriesForm : AsyncForm
         _toolTip.SetToolTip(btnSeasonSubtitles, "Downloads subtitles from SubDL for every episode on disk in the selected season tab that has no .srt yet, " +
             "as the episode's Subtitles button does (a season pack is downloaded once). Those named for your release are copied next to " +
             "the episodes; for the rest you're asked whether to use the largest.");
+        btnWriteNfo.Click += btnWriteNfo_Click;
+        toolbar.Controls.Add(btnWriteNfo);
+        _toolTip.SetToolTip(btnWriteNfo, "Writes Kodi .nfo files: tvshow.nfo in the series folder and one .nfo next to each episode file, " +
+            "so Kodi can build its library from these details. For the selected series or for all of them; asks first.");
+    }
+
+    private async void btnWriteNfo_Click(object? sender, EventArgs e)
+    {
+        var scope = MessageBox.Show(this,
+            "Write Kodi .nfo files (tvshow.nfo in the series folder, one .nfo next to each episode file)" +
+            $"{Environment.NewLine}{Environment.NewLine}" +
+            (_current is { } selected ? $"Yes: for {selected.Item.Title} only (all its files written again).{Environment.NewLine}" : "") +
+            $"No: for every series with a folder.{Environment.NewLine}{Environment.NewLine}" +
+            ".nfo files Kino didn't write (from uploaders) are replaced.",
+            "Write Kodi .nfo", _current is null ? MessageBoxButtons.OKCancel : MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button1);
+        if (scope == DialogResult.Cancel) return;
+
+        NfoReport? report = null;
+        if (scope == DialogResult.Yes && _current is { } series)
+        {
+            await RunAsync($"Writing Kodi .nfo for {series.Item.Title}…", async ct => report = await _controller.WriteKodiNfoAsync(series, NfoWriteMode.OverwriteAll, ct));
+        }
+        else
+        {
+            var mode = MessageBox.Show(this,
+                $"Yes: write all of them again.{Environment.NewLine}No: write only the missing ones.",
+                "Write Kodi .nfo for every series", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (mode == DialogResult.Cancel) return;
+            var progress = new Progress<(int Done, int Total, string Title)>(p =>
+            {
+                if (p.Title.Length > 0) ShowStatus($"Kodi .nfo {p.Done + 1} of {p.Total}: {p.Title}");
+            });
+            await RunAsync("Writing Kodi .nfo files…", async ct => report = await _controller.WriteKodiNfoForAllAsync(
+                mode == DialogResult.Yes ? NfoWriteMode.OverwriteAll : NfoWriteMode.MissingOnly, progress, ct));
+        }
+        ShowNfoReport(report);
+    }
+
+    private void ShowNfoReport(NfoReport? report)
+    {
+        if (report is null) return;
+        ShowStatus($"Kodi .nfo: {report.Summary}.");
+        if (report.Failed.Count > 0)
+            MessageBox.Show(this, report.Summary + Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, report.Failed.Take(30)),
+                "Some Kodi .nfo files could not be written", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private async void LocalSeriesForm_Load(object sender, EventArgs e)
@@ -885,6 +936,25 @@ public partial class LocalSeriesForm : AsyncForm
         var summary = Summarize(scan, results, answers);
         ShowStatus(summary.Status);
         MessageBox.Show(this, summary.Report, "Find new series", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+        // Kodi .nfo for the series just linked (Kino:Kodi:WriteNfoAfterScan), as the movie scans do.
+        var linked = results.Where(r => r.Status == NewSeriesStatus.Linked).Select(r => r.Item!.ImdbId)
+            .Concat(answers.Where(a => a.Value.Choice == SeriesLookupChoice.Linked).Select(a => a.Value.Item!.ImdbId))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var newSeries = _all.Where(s => linked.Contains(s.Item.ImdbId)).ToList();
+        if (_nfo.WriteAfterScan && newSeries.Count > 0)
+        {
+            var reports = new NfoReport[newSeries.Count];
+            await RunAsync("Writing Kodi .nfo for the new series…", async ct =>
+            {
+                for (var i = 0; i < newSeries.Count; i++)
+                    reports[i] = await _controller.WriteKodiNfoAsync(newSeries[i], NfoWriteMode.MissingOnly, ct);
+            });
+            var done = reports.OfType<NfoReport>().ToList();
+            if (done.Count > 0)
+                ShowNfoReport(new NfoReport(done.Sum(r => r.Written), done.Sum(r => r.Unchanged), done.Sum(r => r.ReplacedOther),
+                    done.Sum(r => r.NoDetails), done.SelectMany(r => r.Failed).ToList()));
+        }
     }
 
     private static (string Status, string Report) Summarize(
