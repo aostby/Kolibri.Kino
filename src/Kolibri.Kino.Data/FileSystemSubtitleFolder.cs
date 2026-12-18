@@ -93,6 +93,17 @@ public sealed class FileSystemSubtitleFolder : ISubtitleFolder
             return written;
         }, ct);
 
+    public string SaveToSubs(string videoPath, string fileName, byte[] content)
+    {
+        // Only a file name, without characters Windows refuses: nothing lands outside Subs.
+        var name = string.Concat(Path.GetFileName(fileName).Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        if (name.Trim('.', ' ').Length == 0) throw new ArgumentException("No file name.", nameof(fileName));
+        var subs = Directory.CreateDirectory(SubsFolder(videoPath)).FullName;
+        var path = FreeName(subs, name);
+        File.WriteAllBytes(path, content);
+        return path;
+    }
+
     /// <summary>"Subs" next to a movie; "Subs\<file name>" next to an episode.</summary>
     public string SubsFolder(string videoPath)
     {

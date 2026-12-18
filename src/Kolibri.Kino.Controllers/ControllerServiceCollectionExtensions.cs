@@ -49,6 +49,7 @@ public static class ControllerServiceCollectionExtensions
         services.AddTransient<RecentSeriesController>();
         services.AddTransient<ApiUsageController>();
         services.AddTransient<SubtitleController>();
+        services.AddTransient<PlexSubtitlesController>();
         services.AddTransient<LogController>();
         return services;
     }
