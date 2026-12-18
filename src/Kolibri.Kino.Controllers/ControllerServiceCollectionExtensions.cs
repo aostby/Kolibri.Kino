@@ -27,6 +27,7 @@ public static class ControllerServiceCollectionExtensions
         services.AddTransient<LocalMoviesController>();
         services.AddTransient<MovieScanController>();
         services.AddTransient<CleanupController>();
+        services.AddTransient<Kodi.KodiNfoController>();
         services.AddTransient<ManualLookupController>();
         services.AddTransient<SettingsController>();
         services.AddTransient<WatchlistController>();

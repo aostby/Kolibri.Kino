@@ -1,4 +1,5 @@
 using System.Globalization;
+using Kolibri.Kino.Controllers.Kodi;
 using Kolibri.Kino.Controllers.Library;
 using Kolibri.Kino.Core;
 using Kolibri.Kino.Core.Abstractions;
@@ -545,6 +546,70 @@ public sealed class LocalSeriesController(
         var others = (await GetSeriesAsync(ct).ConfigureAwait(false))
             .Where(s => s.Item.ImdbId != series.Item.ImdbId).Select(s => s.FolderPath).OfType<string>();
         return series with { FolderPath = folder, FolderExists = exists, FolderTooBroad = IsTooBroad(folder, others) };
+    }
+
+    /// <summary>
+    /// Kodi .nfo files for a series: tvshow.nfo in its folder and one .nfo next to each episode file the episode list
+    /// knows (a file only named like an episode is left to Kodi). Episode details as on the series page: from the
+    /// database, online only when there are none.
+    /// </summary>
+    public async Task<NfoReport> WriteKodiNfoAsync(LocalSeries series, NfoWriteMode mode, CancellationToken ct = default)
+    {
+        var tally = new NfoTally();
+        await WriteKodiNfoAsync(series, mode, tally, ct).ConfigureAwait(false);
+        var report = tally.ToReport();
+        logger.LogInformation("Kodi .nfo for {Title} ({Mode}): {Summary}", series.Item.Title, mode, report.Summary);
+        return report;
+    }
+
+    /// <summary><see cref="WriteKodiNfoAsync(LocalSeries, NfoWriteMode, CancellationToken)"/> for every series with a folder of its own.</summary>
+    public async Task<NfoReport> WriteKodiNfoForAllAsync(
+        NfoWriteMode mode, IProgress<(int Done, int Total, string Title)>? progress = null, CancellationToken ct = default) =>
+        await WriteKodiNfoAsync(await GetSeriesAsync(ct).ConfigureAwait(false), mode, progress, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// <see cref="WriteKodiNfoAsync(LocalSeries, NfoWriteMode, CancellationToken)"/> for <paramref name="series"/> (e.g. the
+    /// ones the window's filter shows); those without a folder of their own are skipped.
+    /// </summary>
+    public async Task<NfoReport> WriteKodiNfoAsync(IEnumerable<LocalSeries> series, NfoWriteMode mode,
+        IProgress<(int Done, int Total, string Title)>? progress = null, CancellationToken ct = default)
+    {
+        var all = series.Where(s => s.FolderExists && !s.FolderTooBroad).ToList();
+        var tally = new NfoTally();
+        for (var i = 0; i < all.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report((i, all.Count, all[i].Item.Title));
+            await WriteKodiNfoAsync(all[i], mode, tally, ct).ConfigureAwait(false);
+        }
+        progress?.Report((all.Count, all.Count, string.Empty));
+        var report = tally.ToReport();
+        logger.LogInformation("Kodi .nfo for {Count} series ({Mode}): {Summary}", all.Count, mode, report.Summary);
+        foreach (var failure in report.Failed.Take(20)) logger.LogWarning("Kodi .nfo failed: {Failure}", failure);
+        return report;
+    }
+
+    private async Task WriteKodiNfoAsync(LocalSeries series, NfoWriteMode mode, NfoTally tally, CancellationToken ct)
+    {
+        if (!series.FolderExists || series.FolderTooBroad || series.FolderPath is not { } folder) return;
+
+        var details = await GetDetailsAsync(series, refresh: false, ct).ConfigureAwait(false);
+        var byFile = details.Seasons
+            .SelectMany(s => s.Episodes)
+            .Where(e => e.Listed && e.FilePath is not null)
+            .GroupBy(e => e.FilePath!, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        await Task.Run(() =>
+        {
+            NfoWriter.Write(KodiNfo.TvShowPathFor(folder), KodiNfo.ForTvShow(series.Item), mode, tally);
+            foreach (var file in byFile)
+            {
+                ct.ThrowIfCancellationRequested();
+                var episodes = file.Select(e => e.Episode).OrderBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList();
+                NfoWriter.Write(KodiNfo.PathFor(file.Key), KodiNfo.ForEpisodes(series.Item, episodes), mode, tally);
+            }
+        }, ct).ConfigureAwait(false);
     }
 
     public async Task<byte[]?> GetPosterAsync(Item item, CancellationToken ct = default)

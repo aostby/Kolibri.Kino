@@ -17,7 +17,8 @@ public sealed class FileSystemFolderCleaner : IFolderCleaner
                 foreach (var file in Directory.EnumerateFiles(folder, "*", Recursive))
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (CleanupRules.Matches(Path.GetFileName(file), patterns)) found.Add(file);
+                    // Kino's own Kodi .nfo files stay; uploaders' .nfo files go.
+                    if (CleanupRules.Matches(Path.GetFileName(file), patterns) && !KodiNfo.IsWrittenByKino(file)) found.Add(file);
                 }
             }
             return (IReadOnlyList<string>)found.ToList();

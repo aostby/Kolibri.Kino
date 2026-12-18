@@ -355,7 +355,16 @@ The button is off when the title isn't linked to a movie file.</p>
       Its <b>Open on IMDb</b> opens IMDb in a window in Kino: the selected movie, or, when nothing was found, IMDb's own search for your text.
       Find the movie there and click <b>Use tt…</b>: its IMDb id goes into the search, and the movie is found.</li>
   <li><b>Remove missing…</b> removes links to files that no longer exist; the movie details are kept.</li>
-  <li><b>Clean up folder…</b> deletes leftover files (.nfo, .txt, foreign subtitles …) after asking. They are deleted permanently. Video files are never deleted.</li>
+  <li><b>Clean up folder…</b> deletes leftover files (.nfo, .txt, foreign subtitles …) after asking. They are deleted permanently. Video files are never deleted,
+      and neither are the Kodi .nfo files Kino wrote.</li>
+  <li id="kodi-nfo"><b>Write Kodi .nfo…</b> writes a <code>.nfo</code> file next to each linked movie's file, with the same name
+      (<code>The.Matrix.1999.mkv</code> → <code>The.Matrix.1999.nfo</code>), so Kodi builds its library from your details: title, year, plot,
+      IMDb rating and id, genres, director, writers, actors and the poster's address (Kodi downloads the poster itself).
+      It asks whether to write all of them again or only the missing ones; a .nfo Kino didn't write (from an uploader) is replaced either way.
+      The scans do this by themselves, last, after the cleanup: <b>Scan new files</b> writes the missing ones, <b>Scan all + refresh details</b>
+      writes all that changed. A movie linked with <b>Find movie…</b> gets its .nfo at once.
+      Set <code>Kino:Kodi:WriteNfoAfterScan</code> to <code>false</code> in <code>appsettings.json</code> to turn this off.
+      Kino's .nfo files start with the comment <code>Written by Kolibri.Kino</code>; that is how the cleanup knows to keep them.</li>
   <li><b>Write to Excel…</b> (right in the status bar) saves the list shown as a CSV file and opens it in Excel. The name starts with the filter,
       e.g. <code>Missing on disk - Movies - 2026-10-14.csv</code>. The scan report has the same button; there the name starts with the <b>Show</b> choice.</li>
 </ul>
@@ -383,7 +392,14 @@ For Bulgarian, remove both <code>"Bulgarian.srt"</code> and <code>"bul.srt"</cod
   <li><b>Season subtitles…</b> does the same for every episode on disk in the selected season tab that has no <code>.srt</code> yet
       (a season pack is downloaded once). Afterwards you're asked once whether to copy the largest subtitle next to the episodes
       that got none named for their release.</li>
-  <li><b>Find new series…</b> looks through the series folder for series not in the library and asks about the ones it can't match.</li>
+  <li><b>Find new series…</b> looks through the series folder for series not in the library and asks about the ones it can't match.
+      The series it links get their Kodi .nfo files afterwards (see below).</li>
+  <li><b>Write Kodi .nfo…</b> writes <code>tvshow.nfo</code> in the series folder and a <code>.nfo</code> next to each episode file
+      (same name), as for <a href="#kodi-nfo">movies</a>: title, plot, IMDb rating and id, genres, actors, poster; per episode its title,
+      season and episode, plot, air date, rating and picture. A file holding several episodes (<code>S01E01E02</code>) gets them all.
+      Files the episode list doesn't know are left to Kodi. It runs for the series in the list: all of them without a filter, only <i>Tulsa King</i>
+      with that filter. It says how many and asks: <b>Yes</b> writes all again, <b>No</b> only the missing ones, <b>Cancel</b> nothing.
+      A .nfo Kino didn't write is replaced.</li>
   <li><b>Recently updated</b> (shown when the Plex server and token are set in Settings) asks Plex which series got new
       episodes in the last 30 days, and lists those first, newest first. Hover over a title to see its new episodes
       (e.g. <code>S02E01, S02E03</code>, with titles and when they were added). The status bar names the series on Plex that
