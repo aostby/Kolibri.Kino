@@ -375,13 +375,13 @@ public partial class MovieDetailsForm : AsyncForm
         btnSubtitles.UseVisualStyleBackColor = status.State is SubtitleState.NoFile;
         (btnSubtitles.BackColor, var tip) = status.State switch
         {
-            SubtitleState.SrtFile => (Color.LightGreen, $"Subtitles: {Path.GetFileName(status.Path)}. Click to show it."),
-            SubtitleState.SubsFolder => (Color.LightSkyBlue,
+            SubtitleState.SrtFile => (SubtitleColors.SrtFile, $"Subtitles: {Path.GetFileName(status.Path)}. Click to show it."),
+            SubtitleState.SubsFolder => (SubtitleColors.SubsFolder,
                 $"{status.Files} subtitle file(s) in {status.Path}, but no {Path.GetFileNameWithoutExtension(_path)}.srt next to the movie. " +
                 "Click to copy the one named for this release next to the movie (then green); if none is, the Subs folder opens."),
-            SubtitleState.NoneMaybeBuiltIn => (Color.PapayaWhip,
+            SubtitleState.NoneMaybeBuiltIn => (SubtitleColors.MaybeBuiltIn,
                 $"No .srt or Subs folder (an .mkv may have subtitles built in). Click to download {_subtitles.Languages} subtitles from SubDL."),
-            SubtitleState.None => (Color.LightSalmon,
+            SubtitleState.None => (SubtitleColors.None,
                 $"No .srt or Subs folder. Click to download {_subtitles.Languages} subtitles from SubDL."),
             _ => (SystemColors.Control, "Subtitles need a linked movie file."),
         };
