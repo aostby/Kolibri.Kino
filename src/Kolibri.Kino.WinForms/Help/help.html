@@ -41,6 +41,7 @@ Kino uses the same database as SilverScreen. Press <kbd>F1</kbd> in any window t
   <li><a href="#prowlarr">File: Prowlarr</a></li>
   <li><a href="#sort-by-year">File: Tools → Sort folder by year</a></li>
   <li><a href="#delete-empty-folders">File: Tools → Delete empty folders</a></li>
+  <li><a href="#missing-subtitles">File: Tools → Movies without subtitles</a></li>
   <li><a href="#search">Search library and OMDb</a></li>
   <li><a href="#local-movies">Local movies</a></li>
   <li><a href="#local-series">Local series</a></li>
@@ -292,6 +293,18 @@ While either is missing, a <b>yellow bar</b> at the top says which, the search a
   <li>Files are deleted permanently, not moved to the Recycle Bin. The result is shown when done, with anything that
       couldn't be deleted, and logged.</li>
 </ul>
+
+<h2 id="missing-subtitles">File: Tools → Movies without subtitles</h2>
+<p>Lists the library's movies in your movie folder (or one you choose with <b>Browse…</b>) whose file has no <code>.srt</code>
+next to it. The colours are those of the subtitle button in a movie's details window:</p>
+<ul>
+  <li><b>Light blue</b>: a <code>Subs</code> folder with subtitles, but none named after the movie yet.</li>
+  <li><b>Light orange</b>: an <code>.mkv</code> without subtitles; it may have them built in. <b>Hide .mkv files</b> leaves these out.</li>
+  <li><b>Salmon</b>: no subtitles.</li>
+</ul>
+<p>Movies with a <code>.srt</code> (green) are left out. Double-click a movie (or press Enter) for its details window, where the
+subtitle button copies one from the Subs folder or downloads from SubDL. When that window closes the movie is checked again,
+and it leaves the list once it has a <code>.srt</code>. Files the library doesn't know are not listed; link them in Local movies first.</p>
 
 <h2 id="search">Search library and OMDb</h2>
 <p><b>Library → Search library and OMDb</b> opens at start and lists your library.</p>

@@ -36,6 +36,7 @@ partial class MainForm
         menuSortByYear = new ToolStripMenuItem();
         menuDeleteEmptyFolders = new ToolStripMenuItem();
         menuDeleteLeftovers = new ToolStripMenuItem();
+        menuMissingSubtitles = new ToolStripMenuItem();
         menuFileSeparator = new ToolStripSeparator();
         menuExit = new ToolStripMenuItem();
         menuLibrary = new ToolStripMenuItem();
@@ -99,7 +100,7 @@ partial class MainForm
         //
         // menuTools
         //
-        menuTools.DropDownItems.AddRange(new ToolStripItem[] { menuSortByYear, menuDeleteEmptyFolders, menuDeleteLeftovers });
+        menuTools.DropDownItems.AddRange(new ToolStripItem[] { menuSortByYear, menuDeleteEmptyFolders, menuDeleteLeftovers, menuMissingSubtitles });
         menuTools.Name = "menuTools";
         menuTools.Size = new Size(180, 22);
         menuTools.Text = "&Tools";
@@ -124,6 +125,13 @@ partial class MainForm
         menuDeleteLeftovers.Size = new Size(320, 22);
         menuDeleteLeftovers.Text = "Delete empty folders and &leftover files…";
         menuDeleteLeftovers.Click += menuDeleteLeftovers_Click;
+        //
+        // menuMissingSubtitles
+        //
+        menuMissingSubtitles.Name = "menuMissingSubtitles";
+        menuMissingSubtitles.Size = new Size(320, 22);
+        menuMissingSubtitles.Text = "Movies without &subtitles…";
+        menuMissingSubtitles.Click += menuMissingSubtitles_Click;
         //
         // menuFileSeparator
         //
@@ -344,6 +352,7 @@ partial class MainForm
     private ToolStripMenuItem menuSortByYear;
     private ToolStripMenuItem menuDeleteEmptyFolders;
     private ToolStripMenuItem menuDeleteLeftovers;
+    private ToolStripMenuItem menuMissingSubtitles;
     private ToolStripSeparator menuFileSeparator;
     private ToolStripMenuItem menuExit;
     private ToolStripMenuItem menuLibrary;

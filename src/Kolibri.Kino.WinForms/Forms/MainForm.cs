@@ -141,6 +141,9 @@ public partial class MainForm : Form, IStatusDisplay
 
     private void menuSortByYear_Click(object sender, EventArgs e) => this.ShowSingle<SortByYearForm>(_services);
 
+    /// <summary>File → Tools → Movies without subtitles: library movies with no .srt next to the file, coloured as in the details window.</summary>
+    private void menuMissingSubtitles_Click(object sender, EventArgs e) => this.ShowSingle<MissingSubtitlesForm>(_services);
+
     #region Tools: delete empty folders (and leftover files)
 
     /// <summary>File → Tools → Delete empty folders: a folder to choose, and its empty folders go (no window of its own).</summary>
