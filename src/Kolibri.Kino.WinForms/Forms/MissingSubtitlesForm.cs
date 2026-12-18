@@ -5,6 +5,7 @@ using Kolibri.Kino.Core;
 using Kolibri.Kino.Core.Models;
 using Kolibri.Kino.WinForms.Controls;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Kolibri.Kino.WinForms.Forms;
 
@@ -13,6 +14,8 @@ namespace Kolibri.Kino.WinForms.Forms;
 /// grid coloured as the details window's subtitle button (light blue: a Subs folder with subtitles, light orange: an .mkv
 /// that may have them built in, salmon: none). Movies with a .srt (green) are left out. Double-click a movie for its
 /// details window, where the subtitle button finds subtitles; when that window closes, the row is checked again.
+/// After the list is shown, the subtitles Plex has for the movies without any (downloaded by Plex, or sidecar files it
+/// found) are written to each movie's Subs folder, in the languages from Settings, so Kodi has some to start with.
 /// </summary>
 public sealed class MissingSubtitlesForm : AsyncForm
 {
@@ -20,6 +23,7 @@ public sealed class MissingSubtitlesForm : AsyncForm
 
     private readonly LocalMoviesController _movies;
     private readonly SubtitleController _subtitles;
+    private readonly PlexSubtitlesController _plex;
     private readonly IServiceProvider _services;
     private readonly ToolTip _toolTip = new() { AutoPopDelay = 20000 };
     private readonly Button btnBrowse = new() { Text = "Browse…", AutoSize = true, Margin = new Padding(3) };
@@ -38,10 +42,11 @@ public sealed class MissingSubtitlesForm : AsyncForm
     private List<SubtitleRow> _all = [];
     private string? _folder;
 
-    public MissingSubtitlesForm(LocalMoviesController movies, SubtitleController subtitles, IServiceProvider services)
+    public MissingSubtitlesForm(LocalMoviesController movies, SubtitleController subtitles, PlexSubtitlesController plex, IServiceProvider services)
     {
         _movies = movies;
         _subtitles = subtitles;
+        _plex = plex;
         _services = services;
         Text = "Movies without subtitles";
         ClientSize = new Size(1000, 600);
@@ -132,6 +137,52 @@ public sealed class MissingSubtitlesForm : AsyncForm
         _all = rows;
         ShowRows();
         ShowStatus($"{_all.Count} of {checkedCount} movies have no .srt next to the file. Double-click one to find subtitles.");
+        await CopyFromPlexAsync(checkedCount);
+    }
+
+    /// <summary>
+    /// The movies with no subtitles at all (no Subs folder): what Plex has for them goes to their Subs folder, and each
+    /// row is checked again (light blue then).
+    /// </summary>
+    private async Task CopyFromPlexAsync(int checkedCount)
+    {
+        if (!_plex.IsConfigured) return;
+        var targets = _all.Where(r => r.State is SubtitleState.None or SubtitleState.NoneMaybeBuiltIn).ToList();
+        if (targets.Count == 0) return;
+
+        int moviesWithSubs = 0, files = 0, done = 0;
+        string? failed = null;
+        await RunAsync($"Looking for subtitles on Plex for {targets.Count} movies…", async ct =>
+        {
+            foreach (var row in targets)
+            {
+                ct.ThrowIfCancellationRequested();
+                ShowStatus($"Plex: {++done} of {targets.Count}, {row.Title}… ({files} subtitle file(s) written so far)");
+                int written;
+                try
+                {
+                    written = await _plex.CopyToSubsAsync(row.Movie.ImdbId, row.File, ct);
+                }
+                catch (HttpRequestException ex)
+                {
+                    Log.LogWarning(ex, "Plex subtitles for {ImdbId}: {Message}", row.Movie.ImdbId, ex.Message);
+                    failed = ex.Message;
+                    break;
+                }
+                if (written == 0) continue;
+                files += written;
+                moviesWithSubs++;
+                var index = _all.IndexOf(row);
+                if (index >= 0) _all[index] = SubtitleRow.From(row.Movie, SafeStatus(row.File));
+            }
+        });
+        if (IsGone) return;
+        ShowRows();
+        ShowStatus($"{_all.Count} of {checkedCount} movies have no .srt next to the file. " +
+                   (failed is not null ? $"Plex didn't answer ({failed}); {files} subtitle file(s) written before that."
+                   : files > 0
+                       ? $"Plex had subtitles for {moviesWithSubs} of them: {files} file(s) written to their Subs folders (light blue)."
+                       : $"Plex had no subtitles in {string.Join(", ", _plex.Languages)} for them."));
     }
 
     private SubtitleStatus SafeStatus(string path)

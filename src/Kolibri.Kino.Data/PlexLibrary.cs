@@ -14,7 +14,8 @@ namespace Kolibri.Kino.Data;
 /// Settings: one request for the section list and one per movie section. Movies without an IMDb guid are ignored,
 /// as in SilverScreen. SilverScreen's title fallback (first word only) is not ported: it linked files to the wrong movie.
 /// </remarks>
-public sealed class PlexLibrary(HttpClient http, ISettingsStore settings) : IMediaServerLibrary, IMediaServerPlaylists, IMediaServerSeries
+public sealed class PlexLibrary(HttpClient http, ISettingsStore settings) : IMediaServerLibrary, IMediaServerPlaylists, IMediaServerSeries,
+    IMediaServerSubtitles
 {
     private readonly SemaphoreSlim _loadLock = new(1, 1);
     private Loaded? _loaded;
@@ -101,6 +102,43 @@ public sealed class PlexLibrary(HttpClient http, ISettingsStore settings) : IMed
         (await MoviesAsync(ct).ConfigureAwait(false))?.GetValueOrDefault(imdbId)?.RatingKey is { Length: > 0 } movieKey
             ? movieKey
             : (await ShowsAsync(connection, ct).ConfigureAwait(false)).GetValueOrDefault(imdbId) is { Length: > 0 } showKey ? showKey : null;
+
+    /// <summary>
+    /// The movie's subtitle streams (streamType 3) that have a file of their own (a key), from /library/metadata/{ratingKey}:
+    /// the ones Plex downloaded and sidecar files. Embedded ones have no key and are left out.
+    /// </summary>
+    public async Task<IReadOnlyList<MediaServerSubtitle>> GetSubtitlesAsync(string imdbId, CancellationToken ct = default)
+    {
+        if (CurrentConnection() is not { } connection) return [];
+        if ((await MoviesAsync(ct).ConfigureAwait(false))?.GetValueOrDefault(imdbId)?.RatingKey is not { Length: > 0 } ratingKey) return [];
+
+        var metadata = await SendAsync(connection, HttpMethod.Get, $"/library/metadata/{Uri.EscapeDataString(ratingKey)}", ct).ConfigureAwait(false);
+        return ParseSubtitles(metadata);
+    }
+
+    internal static IReadOnlyList<MediaServerSubtitle> ParseSubtitles(XDocument? metadata) =>
+        (metadata?.Descendants("Stream") ?? [])
+            .Where(s => (string?)s.Attribute("streamType") == "3" && ((string?)s.Attribute("key"))?.StartsWith('/') == true)
+            .Select(s => new MediaServerSubtitle(
+                (string)s.Attribute("key")!,
+                (string?)s.Attribute("codec") ?? "",
+                (string?)s.Attribute("languageCode"),
+                (string?)s.Attribute("languageTag"),
+                (string?)s.Attribute("forced") == "1",
+                (string?)s.Attribute("hearingImpaired") == "1"))
+            .DistinctBy(s => s.Key)
+            .ToList();
+
+    public async Task<byte[]> DownloadSubtitleAsync(MediaServerSubtitle subtitle, CancellationToken ct = default)
+    {
+        var connection = CurrentConnection() ?? throw new InvalidOperationException("Plex is not configured.");
+        if (!subtitle.Key.StartsWith('/')) throw new ArgumentException("Not a Plex address.", nameof(subtitle));
+        using var request = new HttpRequestMessage(HttpMethod.Get, connection.BaseUrl + subtitle.Key);
+        request.Headers.Add("X-Plex-Token", connection.Token);
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
 
     /// <summary>The title's page in Plex Web on app.plex.tv (see <see cref="WebPage"/>).</summary>
     /// <remarks>A movie first; else a show (series), from the TV sections' show lists, loaded once per server.</remarks>

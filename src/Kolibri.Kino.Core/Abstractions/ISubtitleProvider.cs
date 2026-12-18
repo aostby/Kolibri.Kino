@@ -53,4 +53,10 @@ public interface ISubtitleFolder
     /// Throws <see cref="IOException"/> if that .srt is already there (it is never overwritten).
     /// </summary>
     string CopyNextToMovie(string videoPath, string subtitlePath);
+
+    /// <summary>
+    /// Writes <paramref name="content"/> to the Subs folder next to <paramref name="videoPath"/> (made if missing) as
+    /// <paramref name="fileName"/>, or with a number when that name is taken. Returns the file written.
+    /// </summary>
+    string SaveToSubs(string videoPath, string fileName, byte[] content);
 }
