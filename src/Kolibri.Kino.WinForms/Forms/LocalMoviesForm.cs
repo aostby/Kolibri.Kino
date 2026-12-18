@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using Kolibri.Kino.Controllers.Cleanup;
+using Kolibri.Kino.Controllers.Kodi;
 using Kolibri.Kino.Controllers.LocalMovies;
 using Kolibri.Kino.Controllers.Scanning;
 using Kolibri.Kino.Core;
@@ -21,17 +22,20 @@ public partial class LocalMoviesForm : AsyncForm, IWritesToExcel
     private readonly LocalMoviesController _controller;
     private readonly MovieScanController _scan;
     private readonly CleanupController _cleanup;
+    private readonly KodiNfoController _nfo;
     private readonly IServiceProvider _services;
     private CancellationTokenSource? _posterCts;
     private string? _folder;
     private LocalMoviesResult? _shown;
     private bool _scanning;
 
-    public LocalMoviesForm(LocalMoviesController controller, MovieScanController scan, CleanupController cleanup, IServiceProvider services)
+    public LocalMoviesForm(LocalMoviesController controller, MovieScanController scan, CleanupController cleanup, KodiNfoController nfo,
+        IServiceProvider services)
     {
         _controller = controller;
         _scan = scan;
         _cleanup = cleanup;
+        _nfo = nfo;
         _services = services;
         InitializeComponent();
         this.Describe(
@@ -41,7 +45,8 @@ public partial class LocalMoviesForm : AsyncForm, IWritesToExcel
             (btnScanAll, "Like Scan new files, but for every file, and fetches each movie's details again. Slower."),
             (btnRemoveMissing, "Removes the library's links to files in this folder that no longer exist. The movie details are kept. Asks first."),
             (btnFindMovie, "Finds the movie for the selected file (or a file you pick) by hand: search the library, Plex and OMDb, and link it."),
-            (btnCleanup, "Deletes leftover files in the folder (.nfo, .txt, subtitles in other languages …) after listing them. Video files are never deleted. The list is Kino:Cleanup in appsettings.json; see Help."),
+            (btnCleanup, "Deletes leftover files in the folder (.nfo, .txt, subtitles in other languages …) after listing them. Video files and Kino's own Kodi .nfo files are never deleted. The list is Kino:Cleanup in appsettings.json; see Help."),
+            (btnWriteNfo, "Writes a Kodi .nfo next to each linked movie's file (same name, .nfo), so Kodi can build its library from these details. Asks whether to write only the missing ones or all. Scans do this by themselves after the cleanup (Kino:Kodi:WriteNfoAfterScan)."),
             (btnAddToWatchlist, "Puts the selected movie on a Kino watchlist and/or the Plex playlist of that name; the dialog says where each list is."));
         btnCancel.ToolTipText = "Stops the scan that is running.";
         btnExcel.ToolTipText = "Saves the list shown as a file that opens in Excel, named after the filter (All, Missing on disk or Not in library), and opens it.";
@@ -151,7 +156,13 @@ public partial class LocalMoviesForm : AsyncForm, IWritesToExcel
         if (report.StoppedReason is null && _cleanup.AfterScan != CleanupAfterScan.Never)
             await CleanupAsync(report.Folders, folder, confirm: _cleanup.AfterScan == CleanupAfterScan.Ask);
 
-        ShowStatus($"Scan finished: {report.Count(ScanOutcome.Linked)} linked, {report.Count(ScanOutcome.NotFound)} not found.");
+        // Last, after the cleanup has deleted the uploaders' .nfo files (it keeps Kino's own).
+        NfoReport? nfo = null;
+        if (report.StoppedReason is null && _nfo.WriteAfterScan)
+            nfo = await WriteNfoAsync(folder, report.Mode == ScanMode.All ? NfoWriteMode.OverwriteAll : NfoWriteMode.MissingOnly);
+
+        ShowStatus($"Scan finished: {report.Count(ScanOutcome.Linked)} linked, {report.Count(ScanOutcome.NotFound)} not found."
+            + (nfo is null ? "" : $" Kodi .nfo: {nfo.Summary}."));
         new ScanReportForm(report, path =>
         {
             var linked = FindMovieForFile(path);
@@ -196,6 +207,45 @@ public partial class LocalMoviesForm : AsyncForm, IWritesToExcel
                 MessageBox.Show(this, string.Join(Environment.NewLine, result.Failed.Take(30)), "Some files could not be deleted",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
         });
+    }
+
+    private async void btnWriteNfo_Click(object sender, EventArgs e)
+    {
+        if (_folder is null) return;
+
+        var answer = MessageBox.Show(this,
+            $"Write Kodi .nfo files for the linked movies in{Environment.NewLine}{_folder}{Environment.NewLine}{Environment.NewLine}" +
+            $"Yes: overwrite all of them with the library's details.{Environment.NewLine}" +
+            $"No: write only the missing ones.{Environment.NewLine}{Environment.NewLine}" +
+            ".nfo files Kino didn't write (from uploaders) are replaced either way.",
+            "Write Kodi .nfo", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        if (answer == DialogResult.Cancel) return;
+
+        var report = await WriteNfoAsync(_folder, answer == DialogResult.Yes ? NfoWriteMode.OverwriteAll : NfoWriteMode.MissingOnly);
+        if (report is not null) ShowStatus($"Kodi .nfo: {report.Summary}.");
+    }
+
+    /// <summary>Writes the folder's Kodi .nfo files with progress; shows the failures, if any. Null when stopped.</summary>
+    private async Task<NfoReport?> WriteNfoAsync(string folder, NfoWriteMode mode)
+    {
+        NfoReport? report = null;
+        var onProgress = new Progress<ScanProgress>(p =>
+        {
+            progress.Style = ProgressBarStyle.Blocks;
+            progress.Maximum = Math.Max(1, p.Total);
+            progress.Value = Math.Min(p.Done, progress.Maximum);
+            if (p.CurrentFile.Length > 0)
+                ShowStatus($"Kodi .nfo {p.Done + 1} of {p.Total}: {Path.GetFileName(p.CurrentFile)}");
+        });
+
+        _scanning = true;
+        await RunAsync("Writing Kodi .nfo files…", async ct => report = await _nfo.WriteForFolderAsync(folder, mode, onProgress, ct));
+        _scanning = false;
+
+        if (report is { Failed.Count: > 0 })
+            MessageBox.Show(this, report.Summary + Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, report.Failed.Take(30)),
+                "Some Kodi .nfo files could not be written", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return report;
     }
 
     private async void btnFindMovie_Click(object sender, EventArgs e)
@@ -243,7 +293,23 @@ public partial class LocalMoviesForm : AsyncForm, IWritesToExcel
     private bool FindMovieForFile(string path)
     {
         using var form = ActivatorUtilities.CreateInstance<ManualLookupForm>(_services, path);
-        return form.ShowDialog(this) == DialogResult.OK;
+        var linked = form.ShowDialog(this) == DialogResult.OK;
+        if (linked && _nfo.WriteAfterScan) WriteNfoForFile(path);
+        return linked;
+    }
+
+    /// <summary>The Kodi .nfo for a file just linked by hand, in the background.</summary>
+    private async void WriteNfoForFile(string path)
+    {
+        try
+        {
+            var report = await _nfo.WriteForFileAsync(path);
+            if (report.Failed.Count > 0) ShowStatus($"Kodi .nfo: {report.Failed[0]}");
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"Kodi .nfo for {Path.GetFileName(path)}: {ex.Message}");
+        }
     }
 
     private async void btnRemoveMissing_Click(object sender, EventArgs e)

@@ -42,6 +42,7 @@ partial class LocalMoviesForm
         btnRemoveMissing = new Button();
         btnFindMovie = new Button();
         btnCleanup = new Button();
+        btnWriteNfo = new Button();
         btnAddToWatchlist = new Button();
         split = new SplitContainer();
         dgvMovies = new DataGridView();
@@ -77,6 +78,7 @@ partial class LocalMoviesForm
         toolbar.Controls.Add(btnRemoveMissing);
         toolbar.Controls.Add(btnFindMovie);
         toolbar.Controls.Add(btnCleanup);
+        toolbar.Controls.Add(btnWriteNfo);
         toolbar.Controls.Add(btnAddToWatchlist);
         toolbar.Dock = DockStyle.Top;
         toolbar.Location = new Point(0, 0);
@@ -199,6 +201,16 @@ partial class LocalMoviesForm
         btnCleanup.TabIndex = 11;
         btnCleanup.Text = "Clean up folder…";
         btnCleanup.Click += btnCleanup_Click;
+        //
+        // btnWriteNfo
+        //
+        btnWriteNfo.AutoSize = true;
+        btnWriteNfo.Margin = new Padding(3, 6, 3, 3);
+        btnWriteNfo.Name = "btnWriteNfo";
+        btnWriteNfo.Size = new Size(110, 25);
+        btnWriteNfo.TabIndex = 13;
+        btnWriteNfo.Text = "Write Kodi .nfo…";
+        btnWriteNfo.Click += btnWriteNfo_Click;
         //
         // btnAddToWatchlist
         //
@@ -330,6 +342,7 @@ partial class LocalMoviesForm
     private Button btnRemoveMissing;
     private Button btnFindMovie;
     private Button btnCleanup;
+    private Button btnWriteNfo;
     private Button btnAddToWatchlist;
     private SplitContainer split;
     private DataGridView dgvMovies;

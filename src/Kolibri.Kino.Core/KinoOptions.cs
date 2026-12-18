@@ -28,6 +28,8 @@ public sealed class KinoOptions
 
     public CleanupOptions Cleanup { get; set; } = new();
 
+    public KodiOptions Kodi { get; set; } = new();
+
     /// <summary>
     /// Where the library's file paths are on this machine. The database stores Windows paths
     /// (\\GREENLANTERN\Movies\…); in the container the same share is mounted elsewhere (/media/Movies).
@@ -198,7 +200,7 @@ public sealed class ProwlarrOptions
     /// How long a search's answer is kept in the Cache folder next to the .exe and used instead of asking Prowlarr again
     /// (minutes; 0 = no cache).
     /// </summary>
-    public int CacheMinutes { get; set; } = 60;
+    public int CacheMinutes { get; set; } = 120;
 
     public static readonly IReadOnlyList<string> DefaultExcludedWords =
         ["CAM", "HDCAM", "TS", "HDTS", "TELESYNC", "TC", "TELECINE", "SCR", "SCREENER", "DVDSCR", "WORKPRINT"];
@@ -237,4 +239,15 @@ public sealed class CleanupOptions
     public List<string>? FilePatterns { get; set; }
 
     public IReadOnlyList<string> EffectivePatterns => FilePatterns is { Count: > 0 } ? FilePatterns : CleanupRules.DefaultPatterns;
+}
+
+/// <summary>Kodi .nfo files next to the movie files, so Kodi can build its library from Kino's details.</summary>
+public sealed class KodiOptions
+{
+    /// <summary>
+    /// Write a .nfo for each linked movie after Scan new files (missing ones only) and Scan all + refresh details
+    /// (all of them), after the leftover-file cleanup; and for a movie linked with Find movie, and series linked with
+    /// Find new series.
+    /// </summary>
+    public bool WriteNfoAfterScan { get; set; } = true;
 }

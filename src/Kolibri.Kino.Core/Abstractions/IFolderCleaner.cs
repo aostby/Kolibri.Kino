@@ -7,7 +7,7 @@ public sealed record CleanupResult(int FilesDeleted, int FoldersDeleted, IReadOn
 /// </summary>
 public interface IFolderCleaner
 {
-    /// <summary>Files under <paramref name="folders"/> (recursive) that match <paramref name="patterns"/>.</summary>
+    /// <summary>Files under <paramref name="folders"/> (recursive) that match <paramref name="patterns"/>, except .nfo files Kino wrote (<see cref="KodiNfo"/>).</summary>
     Task<IReadOnlyList<string>> FindAsync(IEnumerable<string> folders, IReadOnlyList<string> patterns, CancellationToken ct = default);
 
     /// <summary>

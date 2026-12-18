@@ -127,6 +127,8 @@ SilverScreen's own defaults apply to them.
 | My rating (half stars, sent to Plex), set missing IMDb rating, export/import | details window | movie page | `RatingController` |
 | Subtitles: status, download from SubDL | details window | as tracks in the player | `SubtitleController`, `PlaybackSubtitles` |
 | Play | opens the file | `/play/{id}`: the file in the browser, or the title on Plex | `PlaybackController` |
+| Kodi .nfo files next to movie and episode files (also after scans) | Library → Local movies / Local series → **Write Kodi .nfo…** | | `KodiNfoController`, `NfoWriter` |
+| Prowlarr: search the wishlist on Prowlarr, get a release | File → Prowlarr (`ProwlarrForm`) | | `ProwlarrController`, `ReleaseMatch`, `ProwlarrCache` |
 | Trending on TMDb this week | What's Up → Trending | `/trending` | `TrendingController` |
 | Discover by season (Christmas, Halloween …) | What's Up → Discover | `/discover` | `DiscoverController` |
 | Settings | File → Settings | `/settings` | `SettingsController` |
@@ -178,6 +180,8 @@ They are deleted permanently, not moved to the Recycle Bin. Video files are neve
 | `DeleteEmptyFolders` | `true` | Remove folders that are empty afterwards |
 | `FilePatterns` | SilverScreen's list | `.nfo` matches the extension. `rus.srt` matches `Movie.rus.srt`, `Movie-rus.srt` and `Movie.rus.HI.srt`, but not `Walrus.srt` |
 
+The Kodi .nfo files Kino wrote (they start with the comment `Written by Kolibri.Kino`) are never deleted, though `.nfo` is in the list.
+
 SilverScreen matched with a plain "ends with", so `ice.srt` (Icelandic) also deleted `Alice.srt`, and `tel.srt` deleted `Hotel.srt`.
 
 ## Plex
@@ -201,6 +205,54 @@ A series is an `Item` with type `series`, linked to its **folder** (FileItem / T
   (an IMDb tag in the folder name, a series in the library with the same title and year, or TMDb/OMDb by title and year)
   and asks about the rest. Nothing on disk is changed, except removing an IMDb tag when you ask.
 - **Missing episodes…** lists aired episodes you have no file for, ongoing series first.
+
+## Kodi .nfo files
+
+`KodiNfoController` writes a Kodi `.nfo` next to each linked file, so Kodi builds its library from Kino's details
+(`KodiNfo` in Core makes the XML, `NfoWriter` writes it and touches only files whose text changes).
+
+- **Movies:** `The.Matrix.1999.mkv` → `The.Matrix.1999.nfo`: title, year, plot, IMDb rating and id, genres, director,
+  writers, actors and the poster's address (Kodi downloads the poster itself).
+- **Series:** `tvshow.nfo` in the series folder and a `.nfo` next to each episode file, with the episode's title,
+  season and episode, plot, air date, rating and picture. A file with several episodes (`S01E01E02`) gets them all;
+  files the episode list doesn't know are left to Kodi.
+- **When:** **Write Kodi .nfo…** in Local movies and Local series asks whether to write all again or only the missing
+  ones (Local series: for the series in the list). The scans write them last, after the cleanup: Scan new files the
+  missing ones, Scan all + refresh details all that changed; Find movie and Find new series write them for what they link.
+- A `.nfo` Kino didn't write (from an uploader) is replaced. Kino's own carry the comment `Written by Kolibri.Kino`,
+  which is how the cleanup knows to keep them.
+- `Kino:Kodi:WriteNfoAfterScan` (default `true`) turns the writing after scans off.
+
+## Prowlarr
+
+File → Prowlarr (`ProwlarrForm`) searches Prowlarr on the NAS for the titles on the wishlist and opens the chosen
+release in the torrent program. It needs the Prowlarr URL and API key in Settings (category Prowlarr).
+
+- **The titles:** the window opens with Kino's own wishlist (the Wishlist window's, episodes from Local series and
+  Missing episodes too) and fetches nothing from Uranus at start. **From Uranus** adds the wishlist Kino on the web
+  sent to Uranus (`WebWishlist`, merged by `WishlistFile.Merge`: each IMDb id, or title and year, once). **Open file…**
+  reads a CSV, JSON or XML wishlist. When Kino's own wishlist is empty and Uranus isn't set up, it asks for a file.
+- **Ticked:** titles you have (in SilverScreen with a file) and titles with a release date after today (light salmon;
+  the date from the library, else OMDb) are not ticked, neither when the list is read nor with **Select all**.
+- **Matching** (`ReleaseMatch`): a release's name must start with the title and go on with the year (a series: S01,
+  Season, Complete …; an episode: its S03E04), in a wanted quality, with enough seeders and none of the excluded words.
+  **Show left out** lists the rest with why.
+- **Cache** (`ProwlarrCache`): Prowlarr's answer for a title with an IMDb id is kept in the `Cache` folder next to the
+  .exe (not in the database) for `CacheMinutes`, and searching again within that time uses it; older files are deleted
+  when the window opens.
+
+Settings under `Kino:Prowlarr`:
+
+| Key | Default | |
+|---|---|---|
+| `Qualities` | `1080p`, `720p` | Wanted qualities: 2160p, 1080p, 720p, SD, or Unknown |
+| `MinSeeders` | 5 | Fewer seeders leaves a release out |
+| `TopResults` | 8 | Releases shown per title (most seeders first) |
+| `ConfirmAboveGb` | 6 | Getting a bigger release asks first |
+| `ExcludedWords` | CAM, TS, TELESYNC, SCREENER … | Whole words in a release name that leave it out |
+| `MovieCategories`, `SeriesCategories` | 2000, 5000 | Newznab categories searched |
+| `TorrentFolder` | empty (Downloads) | Where a .torrent file is saved before it's opened |
+| `CacheMinutes` | 120 | How long Prowlarr's answers are kept; 0 turns the cache off |
 
 ## Image cache (SilverScreen.imgdb)
 

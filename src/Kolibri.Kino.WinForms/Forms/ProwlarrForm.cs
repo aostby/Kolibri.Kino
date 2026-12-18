@@ -160,16 +160,28 @@ public sealed class ProwlarrForm : AsyncForm
         AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BackgroundColor = SystemColors.Window,
     };
 
-    /// <summary>The wishlist on Uranus when it's set up (Settings, category Uranus), else a file.</summary>
+    /// <summary>
+    /// Kino's own wishlist, without fetching anything from Uranus (that's From Uranus). When it's empty and Uranus isn't
+    /// set up, a file.
+    /// </summary>
     protected override async void OnShown(EventArgs e)
     {
         base.OnShown(e);
         // The Cache folder next to the .exe, made if missing, without the answers too old to use.
         await Task.Run(_prowlarr.PrepareCache);
-        if (_web.IsConfigured) await LoadFromUranusAsync();
-        else
+        await RunAsync("Reading Kino's wishlist…", async ct =>
         {
-            ShowStatus("Uranus isn't set up (Settings, category Uranus): choose a wishlist file.");
+            var local = (await _wishlist.GetAsync(ct)).Select(r => r.Item).ToList();
+            if (local.Count > 0)
+            {
+                await ShowWantedAsync(new WishlistFileRead(local, 0, "Kino"), "Kino's wishlist", ct);
+                if (_web.IsConfigured) ShowStatus($"{lblStatus.Text} From Uranus adds the wishlist on Uranus.");
+            }
+            else if (_web.IsConfigured) ShowStatus("Kino's wishlist is empty: click From Uranus to fetch the wishlist on Uranus, or Open file….");
+        });
+        if (_rows.Count == 0 && !_web.IsConfigured)
+        {
+            ShowStatus("Kino's wishlist is empty and Uranus isn't set up (Settings, category Uranus): choose a wishlist file.");
             await OpenFileAsync();
         }
     }
@@ -269,7 +281,7 @@ public sealed class ProwlarrForm : AsyncForm
 
     /// <summary>
     /// Shows the titles read (one per title and year), says which you have (in SilverScreen with a file: not ticked),
-    /// then looks up those without an IMDb id.
+    /// then looks up those without an IMDb id and fetches the release dates; one not released yet isn't ticked either.
     /// </summary>
     private async Task ShowWantedAsync(WishlistFileRead read, string source, CancellationToken ct)
     {
@@ -289,6 +301,8 @@ public sealed class ProwlarrForm : AsyncForm
                    $"; {_rows.Count(r => r.Have)} in SilverScreen already (not ticked).");
         if (_rows.Any(NeedsLookUp)) await LookUpMissingAsync(ct);
         await ShowReleaseDatesAsync(ct);
+        foreach (var row in _rows.Where(r => r.NotOutYet)) row.Search = false;
+        dgvWanted.Refresh();
     }
 
     /// <summary>
@@ -384,11 +398,14 @@ public sealed class ProwlarrForm : AsyncForm
         return true;
     }
 
-    /// <summary>Select all: every title you don't have ticked, or (unticked) no title, to pick them one by one.</summary>
+    /// <summary>
+    /// Select all: every title you don't have and that is released (no release date after today) ticked, or (unticked)
+    /// no title, to pick them one by one.
+    /// </summary>
     private void TickAll()
     {
         dgvWanted.EndEdit();
-        foreach (var row in _rows) row.Search = chkAll.Checked && !row.Have;
+        foreach (var row in _rows) row.Search = chkAll.Checked && !row.Have && !row.NotOutYet;
         dgvWanted.Refresh();
     }
 
