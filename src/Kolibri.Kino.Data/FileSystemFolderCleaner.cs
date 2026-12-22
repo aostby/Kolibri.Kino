@@ -19,6 +19,8 @@ public sealed class FileSystemFolderCleaner : IFolderCleaner
                     ct.ThrowIfCancellationRequested();
                     // Kino's own Kodi .nfo files stay; uploaders' .nfo files go.
                     if (CleanupRules.Matches(Path.GetFileName(file), patterns) && !KodiNfo.IsWrittenByKino(file)) found.Add(file);
+                    // An .srt that is only a release group's ad ("Downloaded from YTS.MX"), or empty.
+                    else if (JunkSubtitles.IsJunkFile(file)) found.Add(file);
                 }
             }
             return (IReadOnlyList<string>)found.ToList();

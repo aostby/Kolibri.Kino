@@ -80,4 +80,27 @@ public sealed class SubtitleMatchingTests : IDisposable
         Assert.Equal(5000, new FileInfo(copied).Length);
         Assert.Throws<IOException>(() => folder.CopyNextToMovie(movie, files[1].Path)); // never overwritten
     }
+
+    [Fact]
+    public void A_release_groups_ad_srt_next_to_the_movie_is_replaced()
+    {
+        // YTS puts a 267-byte "Provided by YTS.MX" .srt next to its movies: it isn't subtitles, so it mustn't block the copy.
+        var movie = Path.Combine(_folder, "Escape.From.L.A..1996.720p.BluRay.x264.AAC-[YTS.MX].mp4");
+        File.WriteAllText(movie, "video");
+        var ad = Path.Combine(_folder, "Escape.From.L.A..1996.720p.BluRay.x264.AAC-[YTS.MX].srt");
+        File.WriteAllText(ad, new string('x', 267));
+        var subs = Directory.CreateDirectory(Path.Combine(_folder, "Subs")).FullName;
+        File.WriteAllText(Path.Combine(subs, "Escape.From.L.A..1996.720p.BluRay.x264.AAC-[YTS.MX].nor.srt"), new string('x', 65000));
+        var folder = new FileSystemSubtitleFolder();
+        Assert.Equal(Core.Models.SubtitleState.SubsFolder, folder.GetStatus(movie).State);
+
+        Assert.Equal(ad, folder.CopyMatchFromSubs(movie));
+        Assert.Equal(65000, new FileInfo(ad).Length);
+        Assert.Equal(Core.Models.SubtitleState.SrtFile, folder.GetStatus(movie).State);
+
+        // Chosen by hand: the same.
+        File.WriteAllText(ad, new string('x', 267));
+        Assert.Equal(ad, folder.CopyNextToMovie(movie, Path.Combine(subs, "Escape.From.L.A..1996.720p.BluRay.x264.AAC-[YTS.MX].nor.srt")));
+        Assert.Equal(65000, new FileInfo(ad).Length);
+    }
 }

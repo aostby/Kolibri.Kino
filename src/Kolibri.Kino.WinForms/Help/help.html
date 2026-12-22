@@ -279,7 +279,11 @@ While either is missing, a <b>yellow bar</b> at the top says which, the search a
       <code>_byYear995\Heat.1995.720p\</code>.</li>
   <li>Left where they are, and listed: folders and files with no year in the name, those whose place in the year folder
       is taken already, folders without a movie file, and year folders (<code>2010</code>) and <code>_byYear</code> itself.</li>
-  <li>The moves are renames on the same drive, so they're quick, and nothing is copied or deleted.</li>
+  <li>The moves are renames on the same drive, so they're quick, and nothing is copied.</li>
+  <li><b>Afterwards, delete empty folders and leftover files</b> (ticked by default) then does what
+      <a href="#delete-empty-folders">Delete empty folders and leftover files</a> does, on the chosen folder: the leftover
+      files are listed first, and <b>Delete</b> removes them and the folders left empty, <b>Cancel</b> nothing.
+      Untick it to only move.</li>
 </ul>
 
 <h2 id="delete-empty-folders">File: Tools → Delete empty folders</h2>
@@ -390,6 +394,9 @@ is the list <code>Kino:Cleanup:FilePatterns</code> in <code>appsettings.json</co
 for example Bulgarian, Russian, Greek, French, German and Spanish. If you speak one of them, remove its lines from the list, or those subtitles are deleted too.
 For Bulgarian, remove both <code>"Bulgarian.srt"</code> and <code>"bul.srt"</code>; most languages are listed both by name and by a three-letter code
 (e.g. <code>"german.srt"</code>, <code>"deu.srt"</code> and <code>"ger.srt"</code>). Remove a line with its comma, keep the rest of the list as it is, and restart Kino.
+Besides the list, .srt files that hold nothing but a release group's ad are deleted too, such as YTS's
+<code>Provided by YTS.MX</code> next to its movies, and empty .srt files. One line of real text keeps a file, so short forced
+subtitles (only the foreign-language parts), which YTS also starts with its two ad lines, stay.
 <code>Kino:Cleanup:AfterScan</code> decides when it runs: <code>Ask</code> (the default: list the files and ask first), <code>Always</code> or <code>Never</code>.</p>
 
 <h2 id="local-series">Local series</h2>

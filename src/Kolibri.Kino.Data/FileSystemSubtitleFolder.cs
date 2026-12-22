@@ -46,13 +46,20 @@ public sealed class FileSystemSubtitleFolder : ISubtitleFolder
         var folder = Path.GetDirectoryName(videoPath)!;
         var subs = SubsFolder(videoPath);
         var target = Path.Combine(folder, Path.GetFileNameWithoutExtension(videoPath) + ".srt");
-        if (!Directory.Exists(subs) || File.Exists(target)) return null;
+        if (!Directory.Exists(subs) || IsRealSrt(target)) return null;
 
         var match = SubtitleMatching.BestMatch(videoPath, Directory.EnumerateFiles(subs, "*.srt", SearchOption.AllDirectories));
         if (match is null) return null;
-        File.Copy(match, target);
+        File.Copy(match, target, overwrite: true);
         return target;
     }
+
+    /// <summary>
+    /// A real subtitle at <paramref name="path"/>: one that is never overwritten. A smaller one (empty, broken, or a
+    /// release group's ad, as YTS's "Provided by YTS.MX" .srt) doesn't count as subtitles, so a real one may replace it.
+    /// </summary>
+    private static bool IsRealSrt(string path) =>
+        File.Exists(path) && new FileInfo(path).Length > MinimumSrtBytes && !JunkSubtitles.IsJunkFile(path);
 
     public IReadOnlyList<SubtitleFile> GetSubsFiles(string videoPath)
     {
@@ -69,7 +76,8 @@ public sealed class FileSystemSubtitleFolder : ISubtitleFolder
     public string CopyNextToMovie(string videoPath, string subtitlePath)
     {
         var target = Path.Combine(Path.GetDirectoryName(videoPath)!, Path.GetFileNameWithoutExtension(videoPath) + ".srt");
-        File.Copy(subtitlePath, target, overwrite: false);
+        if (IsRealSrt(target)) throw new IOException($"{target} exists already.");
+        File.Copy(subtitlePath, target, overwrite: true);
         return target;
     }
 

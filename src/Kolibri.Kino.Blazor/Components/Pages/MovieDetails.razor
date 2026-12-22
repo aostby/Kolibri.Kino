@@ -508,8 +508,8 @@ else
         _item.Type is "series" && Clean(_item.TotalSeasons) is { } seasons ? $"{seasons} season(s)" : null,
     }.Select(Clean).OfType<string>().ToList();
 
-    /// <summary>The Library filtered by a genre or person, best rated first.</summary>
-    private static string LibraryLink(string filter, string value) => $"./?{filter}={Uri.EscapeDataString(value)}&sort=rating";
+    /// <summary>The Library filtered by a genre (mixed: good ones you haven't seen first) or a person (best rated first).</summary>
+    private static string LibraryLink(string filter, string value) => $"./?{filter}={Uri.EscapeDataString(value)}&sort={(filter == "genre" ? "mixed" : "rating")}";
 
     private IEnumerable<(string, string)> People => new (string Label, string? Value)[]
     {

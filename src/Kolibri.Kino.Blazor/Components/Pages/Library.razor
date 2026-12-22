@@ -11,7 +11,8 @@
 @* Port of KinoForm: search the library or OMDb, filter by type, genre, year, rating, watched and person, sort, import.
    Watched = played to the end on Plex or marked watched on a Kino watchlist. By default everything is listed, without
    asking what's watched (so the page opens quickly); "seen=no" lists what you haven't seen, "seen=yes" what you have.
-   With no search and no filters the library is shown by genre, one row each, like Plex's home page. The
+   With no search and no filters the library is shown by genre, one row each, like Plex's home page. The rows, and a
+   genre's own page, are "Mixed" (GenreMix): good ones you haven't seen first, a new mix each day. The
    search is in the address, so Back from a movie returns to the same results. *@
 
 <PageTitle>Library · Kolibri Kino</PageTitle>
@@ -94,6 +95,10 @@
             Sort
             <select value="@SortKey" @onchange="e => Go(sort: e.Value as string, page: 1)">
                 <option value="listed">As listed</option>
+                @if (!Online)
+                {
+                    <option value="mixed">Mixed (good, not seen)</option>
+                }
                 <option value="title">Title</option>
                 <option value="year">Year (newest)</option>
                 <option value="rating">Rating (best)</option>
@@ -112,7 +117,7 @@
         <section class="shelf" aria-label="@genre">
             <div class="shelf-head">
                 <h2>@genre <span class="muted">@hits.Count.ToString("N0")</span></h2>
-                <a href="@Nav.GetUriWithQueryParameters(new Dictionary<string, object?> { ["genre"] = genre, ["sort"] = "rating", ["page"] = null })">See all ›</a>
+                <a href="@Nav.GetUriWithQueryParameters(new Dictionary<string, object?> { ["genre"] = genre, ["sort"] = "mixed", ["page"] = null })">See all ›</a>
             </div>
             <div class="shelf-row">
                 @foreach (var hit in hits.Take(ShelfSize))
@@ -189,7 +194,24 @@ else
     /// <summary>Nothing searched or filtered: the library by genre instead of one long list (until "Browse all").</summary>
     private bool ByCategory => !Online && string.IsNullOrWhiteSpace(Query) && Filter.IsEmpty && View != "all";
 
-    private string SortKey => Sort ?? (Online ? "listed" : "title");
+    private string SortKey => Sort ?? (Online ? "listed" : Genre is { Length: > 0 } ? "mixed" : "title");
+
+    /// <summary>The genre rows or a list in the mixed order: what you've seen is held back, so it must be known.</summary>
+    private bool IsMixed => !Online && (ByCategory || SortKey == "mixed");
+
+    /// <summary>
+    /// What's watched, for the mixed order only. Apart from <see cref="_watched"/>: the Watched filter waits for an
+    /// answer, the order doesn't (it's shown without, and put right when Plex has answered).
+    /// </summary>
+    private IReadOnlySet<string> _mixWatched = new HashSet<string>();
+    private Task? _mixLoading;
+
+    /// <summary>The page waits this long for what's watched; mostly it's there already (see WatchedWarmUp).</summary>
+    private static readonly TimeSpan MixWait = TimeSpan.FromSeconds(1);
+
+    /// <summary>Plex's list is kept by the app and read again for the mixed order this often, for all visitors.</summary>
+    private static readonly TimeSpan MixPlexMaxAge = TimeSpan.FromHours(6);
+    private static DateTime _mixPlexAt = DateTime.UtcNow;
     private int PageCount => Math.Max(1, (_shown.Count + PageSize - 1) / PageSize);
     private int CurrentPage => Math.Clamp(Page ?? 1, 1, PageCount);
     private IEnumerable<Hit> PageOfHits => _shown.Skip((CurrentPage - 1) * PageSize).Take(PageSize);
@@ -274,6 +296,12 @@ else
             : Online
             ? LastSearch.Online.Select(s => new Hit(s.ImdbId, s.Title, s.Year, s.Type, null, null, OnlinePoster(s))).ToList()
             : LastSearch.Local.Select(i => new Hit(i.ImdbId, i.Title, i.Year, i.Type, i.ImdbRating, i.Genre, $"poster/{i.ImdbId}", i)).ToList();
+        if (IsMixed)
+        {
+            if (_mixLoading is null or { IsCompleted: true }) _mixLoading = LoadMixWatchedAsync();
+            var loading = _mixLoading;
+            if (await Task.WhenAny(loading, Task.Delay(MixWait)) != loading) _ = MixAgainAsync(loading);
+        }
         ApplyFilterAndSort();
 
         if (syncWatchedList) _ = UpdateWatchedListAsync();
@@ -297,6 +325,39 @@ else
         }
     }
 
+    private async Task LoadMixWatchedAsync()
+    {
+        try
+        {
+            var refresh = DateTime.UtcNow - _mixPlexAt > MixPlexMaxAge;
+            if (refresh) _mixPlexAt = DateTime.UtcNow;
+            var (watched, note) = await Movies.GetWatchedAsync(refreshPlex: refresh);
+            // Plex didn't answer: what it said last time is better than nothing.
+            if (refresh && note is not null) (watched, _) = await Movies.GetWatchedAsync();
+            _mixWatched = watched;
+        }
+        catch (Exception)
+        {
+            // Only the order depends on it: keep what was known.
+        }
+    }
+
+    /// <summary>Plex took its time: the page is shown already, and is ordered again now that it's known what's watched.</summary>
+    private async Task MixAgainAsync(Task loading)
+    {
+        await loading;
+        await InvokeAsync(() =>
+        {
+            if (!IsMixed) return;
+            ApplyFilterAndSort();
+            StateHasChanged();
+        });
+    }
+
+    private GenreMix NewMix() => new(
+        new GenreMix.Taste(LastSearch.Local, _mixWatched, _myRatings.ToDictionary(r => r.Key, r => r.Value.Rating, StringComparer.OrdinalIgnoreCase)),
+        DateTime.Today);
+
     private void ApplyFilterAndSort()
     {
         // The genre list comes from the title search alone, so another genre can be picked while one is chosen.
@@ -319,17 +380,19 @@ else
             "title" => byTitle.ToList(),
             "year" => byTitle.OrderByDescending(h => h.Year, StringComparer.Ordinal).ToList(),
             "rating" => byTitle.OrderByDescending(h => WatchlistController.Rating(h.Rating)).ToList(),
+            "mixed" when !Online => NewMix().Order(Genre ?? "", byTitle.Where(h => h.Source is not null), h => h.Source!, front: 0),
             "genre" => byTitle.OrderBy(h => h.Genre ?? "￿", StringComparer.CurrentCultureIgnoreCase).ToList(),
             _ => shown.ToList(),
         };
 
-        // One row per genre, biggest first, each best rated first; an item is in every genre it has.
+        // One row per genre, biggest first, each mixed; an item is in every genre it has, but in front in few of them.
+        var mix = ByCategory ? NewMix() : null;
         _shelves = !ByCategory ? [] : _shown
             .Where(h => h.Source is not null)
             .SelectMany(h => LibraryFilter.GenresOf(h.Source!).Select(g => (Genre: g, Hit: h)))
             .GroupBy(x => x.Genre, StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
-            .Select(g => (g.First().Genre, g.Select(x => x.Hit).OrderByDescending(h => WatchlistController.Rating(h.Rating)).ToList()))
+            .Select(g => (g.First().Genre, mix!.Order(g.Key, g.Select(x => x.Hit), h => h.Source!, ShelfSize)))
             .ToList();
     }
 
