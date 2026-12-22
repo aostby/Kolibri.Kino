@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Kolibri.Kino.Controllers.Cleanup;
 using Kolibri.Kino.Controllers.Library;
 using Kolibri.Kino.Core.Abstractions;
 
@@ -15,6 +16,7 @@ public sealed class SortByYearForm : AsyncForm
     public override string HelpTopic => "sort-by-year";
 
     private readonly ISettingsStore _settings;
+    private readonly CleanupController _cleanup;
     private readonly ToolTip _toolTip = new() { AutoPopDelay = 20000 };
     private readonly Button btnChoose = new() { Text = "Choose folder…", Width = 360, Height = 26, Location = new Point(12, 24) };
     private readonly Button btnSort = new() { Text = "Sort", Width = 80, Height = 26, Location = new Point(382, 24), Enabled = false };
@@ -22,7 +24,12 @@ public sealed class SortByYearForm : AsyncForm
     {
         Text = "Loose movie files get a folder of their own, named as the file.", AutoSize = true, Location = new Point(476, 30),
     };
-    private readonly LinkLabel lnkFolder = new() { Text = "Movie folder", AutoSize = true, Location = new Point(14, 58) };
+    private readonly CheckBox chkCleanup = new()
+    {
+        Text = "Afterwards, delete empty folders and leftover files (listed first)", AutoSize = true, Checked = true,
+        Location = new Point(14, 56),
+    };
+    private readonly LinkLabel lnkFolder = new() { Text = "Movie folder", AutoSize = true, Location = new Point(14, 82) };
     private readonly TextBox txtLog = new()
     {
         Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false,
@@ -31,9 +38,10 @@ public sealed class SortByYearForm : AsyncForm
     private readonly ToolStripStatusLabel lblStatus = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     private string? _folder;
 
-    public SortByYearForm(ISettingsStore settings)
+    public SortByYearForm(ISettingsStore settings, CleanupController cleanup)
     {
         _settings = settings;
+        _cleanup = cleanup;
         Text = "Sort folders by year";
         ClientSize = new Size(900, 480);
         StartPosition = FormStartPosition.CenterParent;
@@ -41,10 +49,10 @@ public sealed class SortByYearForm : AsyncForm
         var group = new GroupBox
         {
             Text = "Large movie folder with many movie files – create year folders and move the movie folders into them (year from the folder name)",
-            Dock = DockStyle.Top, Height = 90, Padding = new Padding(8),
+            Dock = DockStyle.Top, Height = 112, Padding = new Padding(8),
         };
-        group.Controls.AddRange([btnChoose, btnSort, lblLoose, lnkFolder]);
-        var top = new Panel { Dock = DockStyle.Top, Height = 100, Padding = new Padding(8, 8, 8, 2) };
+        group.Controls.AddRange([btnChoose, btnSort, lblLoose, chkCleanup, lnkFolder]);
+        var top = new Panel { Dock = DockStyle.Top, Height = 122, Padding = new Padding(8, 8, 8, 2) };
         top.Controls.Add(group);
         var log = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 8) };
         log.Controls.Add(txtLog);
@@ -63,6 +71,9 @@ public sealed class SortByYearForm : AsyncForm
                                      "name (else in its biggest movie file's name). Asks first.");
         _toolTip.SetToolTip(lblLoose, "A movie file lying in the chosen folder itself (Heat.1995.720p.mkv) is moved to " +
                                       $"{SortByYear.TargetName}\\1995\\Heat.1995.720p\\, with its subtitles and other files of the same name.");
+        _toolTip.SetToolTip(chkCleanup, "After sorting, runs Tools → Delete empty folders and leftover files on the chosen folder: " +
+                                        "the leftover files (.nfo, .txt, foreign subtitles … from Kino:Cleanup) are listed first, " +
+                                        "then deleted with the folders left empty. Untick to only move.");
         _toolTip.SetToolTip(lnkFolder, "Opens the folder in Explorer.");
         ShowStatus("Choose the folder to sort.");
     }
@@ -143,12 +154,50 @@ public sealed class SortByYearForm : AsyncForm
         ShowStatus($"Moved {result.Moved} of {plan.Moves.Count}" + (result.Errors.Count > 0 ? $"; {result.Errors.Count} failed (see the list)." : "."));
         _folder = plan.Target;
         lnkFolder.Text = plan.Target;
+
+        if (chkCleanup.Checked) await CleanupAsync(plan.Root);
+    }
+
+    /// <summary>
+    /// The "Afterwards, delete empty folders and leftover files" box: as File → Tools → Delete empty folders and leftover
+    /// files on <paramref name="root"/> (the chosen folder, _byYear included): the leftover files are listed first; Delete
+    /// removes them and the folders left empty, Cancel nothing. The chosen folder itself is kept.
+    /// </summary>
+    private async Task CleanupAsync(string root)
+    {
+        CleanupPlan? cleanupPlan = null;
+        await RunAsync($"Looking for leftover files in {root}…", async ct => cleanupPlan = await _cleanup.PlanAsync([root], ct));
+        if (cleanupPlan is null) return;
+
+        if (cleanupPlan.Files.Count > 0)
+        {
+            using var dialog = new CleanupConfirmForm(cleanupPlan, root, deleteEmptyFolders: true);
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+            {
+                txtLog.AppendText($"{Environment.NewLine}Cleanup skipped; nothing was deleted.");
+                return;
+            }
+        }
+
+        CleanupResult? cleaned = null;
+        await RunAsync($"Deleting {cleanupPlan.Files.Count} leftover file(s) and the empty folders in {root}…",
+            async ct => cleaned = await _cleanup.CleanFolderAsync(root, cleanupPlan.Files, ct));
+        if (cleaned is null) return;
+
+        var text = (cleanupPlan.Files.Count > 0 ? $"Deleted {cleaned.FilesDeleted} leftover file(s) and " : "Deleted ") +
+                   $"{cleaned.FoldersDeleted} empty folder(s) in {root}" +
+                   (cleaned.Failed.Count > 0 ? $"; {cleaned.Failed.Count} couldn't be deleted:" : ".");
+        var lines = new List<string> { "", text };
+        lines.AddRange(cleaned.Failed.Select(f => "  " + f));
+        txtLog.AppendText(string.Join(Environment.NewLine, lines));
+        ShowStatus(text.TrimEnd(':') + (cleaned.Failed.Count > 0 ? " (see the list)." : ""));
     }
 
     protected override void OnBusyChanged(bool busy)
     {
         base.OnBusyChanged(busy);
         btnChoose.Enabled = !busy;
+        chkCleanup.Enabled = !busy;
         if (busy) btnSort.Enabled = false;
     }
 
