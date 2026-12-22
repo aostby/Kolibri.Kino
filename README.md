@@ -127,6 +127,9 @@ SilverScreen's own defaults apply to them.
 | My rating (half stars, sent to Plex), set missing IMDb rating, export/import | details window | movie page | `RatingController` |
 | Subtitles: status, download from SubDL | details window | as tracks in the player | `SubtitleController`, `PlaybackSubtitles` |
 | Play | opens the file | `/play/{id}`: the file in the browser, or the title on Plex | `PlaybackController` |
+| Movies without a `.srt` next to the file; copies the subtitles Plex has to their `Subs` folders | File → Tools → Movies without subtitles | | `SubtitleController`, `PlexSubtitlesController` |
+| Sort a big folder into year folders; delete empty folders and leftover files | File → Tools | | `SortByYear`, `CleanupController` |
+| Library by genre, good movies you haven't seen first | | `/` (genre rows, sort **Mixed**) | `GenreMix` |
 | Kodi .nfo files next to movie and episode files (also after scans) | Library → Local movies / Local series → **Write Kodi .nfo…** | | `KodiNfoController`, `NfoWriter` |
 | Prowlarr: search the wishlist on Prowlarr, get a release | File → Prowlarr (`ProwlarrForm`) | | `ProwlarrController`, `ReleaseMatch`, `ProwlarrCache` |
 | Trending on TMDb this week | What's Up → Trending | `/trending` | `TrendingController` |
@@ -171,7 +174,9 @@ Differences from SilverScreen, on purpose:
 
 ## Cleaning up leftover files
 
-After a scan, leftover files in the scanned movie folders can be deleted. **Clean up folder…** does the same for the whole folder.
+After a scan, leftover files in the scanned movie folders can be deleted. **Clean up folder…** does the same for the whole folder,
+and **File → Tools → Delete empty folders and leftover files…** for any folder you choose. **Sort folder by year** runs that on
+the sorted folder afterwards, unless you untick the box; the files are listed first.
 They are deleted permanently, not moved to the Recycle Bin. Video files are never deleted. Settings are under `Kino:Cleanup`:
 
 | Key | Default | |
@@ -181,6 +186,12 @@ They are deleted permanently, not moved to the Recycle Bin. Video files are neve
 | `FilePatterns` | SilverScreen's list | `.nfo` matches the extension. `rus.srt` matches `Movie.rus.srt`, `Movie-rus.srt` and `Movie.rus.HI.srt`, but not `Walrus.srt` |
 
 The Kodi .nfo files Kino wrote (they start with the comment `Written by Kolibri.Kino`) are never deleted, though `.nfo` is in the list.
+
+`.srt` files that aren't subtitles are deleted too, whatever the patterns say (`JunkSubtitles`): empty ones, and those where
+every line is a release group's ad, such as the 267-byte "Provided by YTS.MX" next to some YTS movies. Size isn't used, since
+forced subtitles (only the foreign-language parts) are as small and often start with the same ads: one line of real text keeps
+a file. When a subtitle is copied from `Subs` to next to the movie, an ad or an `.srt` under 1,000 bytes there is replaced;
+a real one never is.
 
 SilverScreen matched with a plain "ends with", so `ice.srt` (Icelandic) also deleted `Alice.srt`, and `tel.srt` deleted `Hotel.srt`.
 
@@ -276,7 +287,7 @@ the WinForms windows, so there's no separate API. The browser only shows HTML an
 
 | Page | |
 |---|---|
-| Library (`/`) | Search the library or OMDb, filter by type, genre, person and watched, sort, import. Recently added shelf. The search is in the address, so Back works |
+| Library (`/`) | Search the library or OMDb, filter by type, genre, person and watched, sort, import. Without a search: Recently added, Suggestions for you and a row per genre (see [Genre rows](#genre-rows)). The search is in the address, so Back works |
 | Recently added (`/recent`) | Library items in the order their files arrived |
 | Movie / series (`/movie/{imdbId}`, `/series/{imdbId}`) | Details, import/update, watchlist, wishlist, mark watched, my rating, similar movies; for a series its episodes and what's missing |
 | Play (`/play/{imdbId}`) | The library's file in the browser with its subtitles, or the title on Plex. For a series, its episodes |
@@ -293,6 +304,24 @@ At start, two background services warm up: `RecentlyAddedWarmUp` reads the files
 with cold disks) and `WatchedWarmUp` loads Plex's movie list for the Watched filter.
 
 Not in the web app: Local movies, scanning, cleanup, Find new series, the Missing episodes report, the API usage report and the log.
+
+### Genre rows
+
+The Library's genre rows, and a genre's own page (sort **Mixed**), help you find good movies you haven't seen, so they aren't
+simply best rated first. `GenreMix` gives each title points, and the most comes first. The weights are constants at the top of
+the class.
+
+| Part | Points |
+|---|---|
+| IMDb rating | 0–10, drawn towards 6.0 when few have voted |
+| New | up to +1.0, less for each year back (none after 25 years) |
+| Like what you've seen | up to +1.0 for directors and actors from titles you've seen; double weight if you rated the title 3½ stars or more, none below 2½ |
+| Chance | up to +1.5, drawn anew each day and for each genre, the same all day |
+| Seen | −3.0 when watched or rated |
+| Shown already | −1.0 for each earlier row that has it among its 20 |
+
+Watched comes from Plex (movies only) and the watchlists, so a series counts as seen only when it's rated or marked watched in
+Kino. The page waits at most a second for it, and is ordered again when it comes. Plex's list is read again every six hours.
 
 ### Settings user
 
